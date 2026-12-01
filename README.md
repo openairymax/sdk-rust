@@ -17,27 +17,28 @@ The **Airymax Rust SDK** (`agentrt-rs`, crate `agentrt_rs`) provides a memory-sa
 
 Agent applications built on this SDK are **runtime tenants**: they invoke system capabilities through the SDK rather than touching kernel internals directly. The crate is async-first (Tokio), fully `serde`-typed, and exposes a typed error-code system that mirrors the runtime's response codes.
 
-## Double-Layer API Architecture
+## API Architecture
 
-Every Airymax SDK ships a top-level `AgentRTClient` that nests four resource clients, each covering one plane of the runtime:
+Rust SDK 提供两层 API：
 
+- **传输层**：`Client`（实现 `APIClient`），通过共享的 `reqwest` 连接池与服务端通信，提供 `get/post/put/delete` 等原始请求能力；另有 `new_client()` / `new_client_with_api_key()` 便捷构造函数。
+- **领域层**：`TaskManager`、`MemoryManager`、`SessionManager`、`SkillManager`，均由 `Manager::new(Arc<dyn APIClient>)` 构造，封装任务、记忆、会话与技能平面。
+
+```rust
+use std::sync::Arc;
+use agentrt_rs::{Client, TaskManager};
+
+let client = Arc::new(Client::new("http://localhost:18789")?);
+let tasks = TaskManager::new(client); // TaskManager::new(Arc<dyn APIClient>)
 ```
-AgentRTClient
-├── CognitionClient   # Cognition plane: tasks / loops / inference
-├── SafetyClient      # Safety plane: audit / sandbox / policy
-├── ToolClient        # Tool plane: register / invoke / orchestrate
-└── ChatClient        # Chat plane: LLM routing / sessions / streaming
-```
 
-In Rust these are accessed through `client.cognition()`, `client.safety()`, `client.tool()`, and `client.chat()`, returning borrowed clients backed by a shared, connection-pooled `reqwest` transport.
 
 ## Directory Structure
 
 ```
 sdk-rust/
 ├── src/
-│   ├── lib.rs                  # Crate root, public API exports, prelude
-│   ├── agent.rs                # AgentRTClient + nested resource clients
+│   ├── lib.rs                  # Crate root, public API exports
 │   ├── client/
 │   │   ├── mod.rs              # Client module entry
 │   │   └── client.rs           # Client / APIClient implementation
@@ -90,37 +91,36 @@ tokio = { version = "1", features = ["full"] }
 ## Quick Start
 
 ```rust
-use agentrt_rs::prelude::*;
+use std::sync::Arc;
+use std::time::Duration;
+use agentrt_rs::{Client, TaskManager};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = AgentRTClient::new("http://localhost:18789");
+    let client = Arc::new(Client::new("http://localhost:18789")?);
+    let tasks = TaskManager::new(client);
 
-    // Cognition plane — submit and await a task
-    let task = client.cognition().submit_task(r#"{"input": "analyze data"}"#).await?;
-    let result = client.cognition().wait(&task.id, std::time::Duration::from_secs(60)).await?;
+    // 提交并等待任务
+    let task = tasks.submit(r#"{"input": "analyze data"}"#).await?;
+    let result = tasks.wait(&task.id, Duration::from_secs(60)).await?;
     println!("Task result: {:?}", result.output);
-
-    // Tool plane — invoke a registered tool
-    let res = client.tool().invoke("web-scraper", serde_json::json!({"url": "https://example.com"})).await?;
 
     Ok(())
 }
 ```
 
+
 ### Authentication & configuration
 
 ```rust
-use agentrt_rs::{AgentRTClient, ClientConfig};
+use std::time::Duration;
+use agentrt_rs::Client;
 
-let config = ClientConfig::builder()
-    .endpoint("http://localhost:18789")
-    .timeout(std::time::Duration::from_secs(30))
-    .max_retries(3)
-    .api_key("your-api-key")
-    .build()?;
+// 带 API Key
+let client = Client::new_with_api_key("http://localhost:18789", "your-api-key")?;
 
-let client = AgentRTClient::with_config(config);
+// 或自定义超时
+let client = Client::new_with_timeout("http://localhost:18789", Duration::from_secs(30))?;
 ```
 
 ### Module managers (lower-level API)
@@ -129,12 +129,11 @@ For fine-grained control the SDK also exposes the underlying managers (`TaskMana
 
 ```rust
 use std::sync::Arc;
-use agentrt_rs::{AgentRTClient, MemoryLayer};
-use agentrt_rs::modules::memory::MemoryManager;
+use agentrt_rs::{Client, MemoryLayer, MemoryManager};
 
-let client = AgentRTClient::new("http://localhost:18789");
-let memory_mgr = MemoryManager::new(Arc::new(client));
-let memory_id = memory_mgr.write("content", MemoryLayer::L1).await?;
+let client = Arc::new(Client::new("http://localhost:18789")?);
+let memory_mgr = MemoryManager::new(client);
+let memory = memory_mgr.write("content", MemoryLayer::L1).await?;
 let hits = memory_mgr.search("query", 5).await?;
 ```
 
