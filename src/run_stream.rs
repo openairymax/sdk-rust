@@ -163,12 +163,7 @@ pub async fn run_stream_events_with_method<F>(
 where
     F: FnMut(RunStreamEnvelope),
 {
-    let body = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": method,
-        "params": params,
-    });
+    let body = crate::client::rpc::envelope(1, method, params);
     let resp = client.post_stream("/api/v1/agent/run/stream", &body).await?;
 
     use futures::StreamExt;

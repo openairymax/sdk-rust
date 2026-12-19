@@ -55,7 +55,7 @@ pub const LICENSE: &str = "AGPL-3.0-or-later OR Apache-2.0";
 // ============================================================
 
 // 客户端层
-pub use client::{APIClient, Client};
+pub use client::{APIClient, Client, RpcResponse};
 
 // 错误类型
 pub use error::{AgentOSError, ErrorCode};

@@ -9,5 +9,7 @@
 // 对应 Go SDK: client/client.go
 
 mod client;
+pub(crate) mod rpc;
 
 pub use client::{APIClient, Client, ClientBuilder};
+pub use rpc::RpcResponse;

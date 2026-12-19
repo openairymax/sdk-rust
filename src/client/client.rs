@@ -34,11 +34,11 @@ pub trait APIClient: Send + Sync {
 /// Client 是 AgentRT Rust SDK 的核心 HTTP 客户端
 #[derive(Debug, Clone)]
 pub struct Client {
-    endpoint: String,
-    http_client: ReqwestClient,
+    pub(super) endpoint: String,
+    pub(super) http_client: ReqwestClient,
     stream_client: ReqwestClient,
-    api_key: Option<String>,
-    user_agent: String,
+    pub(super) api_key: Option<String>,
+    pub(super) user_agent: String,
     max_retries: u32,
     retry_delay: Duration,
 }
@@ -341,7 +341,7 @@ impl Client {
     }
 
     /// 生成唯一的请求 ID
-    fn generate_request_id() -> String {
+    pub(super) fn generate_request_id() -> String {
         use std::time::{SystemTime, UNIX_EPOCH};
         use rand::Rng;
 
