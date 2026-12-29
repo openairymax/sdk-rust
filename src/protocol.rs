@@ -57,7 +57,7 @@ pub struct ProtocolConfig {
 impl Default for ProtocolConfig {
     fn default() -> Self {
         let endpoint = std::env::var("AGENTRT_ENDPOINT")
-            .unwrap_or_else(|_| "http://127.0.0.1:18789".to_string());
+            .unwrap_or_else(|_| "http://127.0.0.1:2027".to_string());
         Self {
             protocol_type: ProtocolType::JsonRpc,
             endpoint,

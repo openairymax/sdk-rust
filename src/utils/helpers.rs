@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn test_validate_endpoint() {
-        assert!(validate_endpoint("http://localhost:18789"));
+        assert!(validate_endpoint("http://localhost:2027"));
         assert!(validate_endpoint("https://api.example.com"));
         assert!(!validate_endpoint("invalid-endpoint"));
         assert!(!validate_endpoint("ftp://example.com"));

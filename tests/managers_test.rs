@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 fn make_client() -> Arc<dyn APIClient> {
-    let client = Client::new_with_timeout("http://localhost:18789", Duration::from_secs(5))
+    let client = Client::new_with_timeout("http://localhost:2027", Duration::from_secs(5))
         .expect("Failed to create client");
     Arc::new(client) as Arc<dyn APIClient>
 }

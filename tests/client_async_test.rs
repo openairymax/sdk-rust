@@ -37,7 +37,7 @@ async fn test_client_connection_refused() {
 
 #[tokio::test]
 async fn test_client_concurrent_requests() {
-    let client = Client::new_with_timeout("http://localhost:18789", Duration::from_secs(5))
+    let client = Client::new_with_timeout("http://localhost:2027", Duration::from_secs(5))
         .expect("Failed to create client");
     let mut handles = vec![];
 
@@ -56,7 +56,7 @@ async fn test_client_concurrent_requests() {
 
 #[tokio::test]
 async fn test_client_builder_configuration() {
-    let client = Client::builder("http://localhost:18789")
+    let client = Client::builder("http://localhost:2027")
         .timeout(Duration::from_secs(1))
         .max_retries(3)
         .retry_delay(Duration::from_millis(100))
@@ -64,12 +64,12 @@ async fn test_client_builder_configuration() {
 
     assert!(client.is_ok());
     let client = client.unwrap();
-    assert_eq!(client.endpoint(), "http://localhost:18789");
+    assert_eq!(client.endpoint(), "http://localhost:2027");
 }
 
 #[tokio::test]
 async fn test_client_context_cancellation() {
-    let client = Client::new_with_timeout("http://localhost:18789", Duration::from_secs(10))
+    let client = Client::new_with_timeout("http://localhost:2027", Duration::from_secs(10))
         .expect("Failed to create client");
 
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -94,7 +94,7 @@ async fn test_client_context_cancellation() {
 #[tokio::test]
 async fn test_client_multiple_endpoints() {
     let endpoints = vec![
-        "http://localhost:18789",
+        "http://localhost:2027",
         "http://localhost:18790",
         "http://localhost:18791",
     ];
@@ -119,7 +119,7 @@ async fn test_client_multiple_endpoints() {
 
 #[tokio::test]
 async fn test_client_request_headers() {
-    let client = Client::new_with_api_key("http://localhost:18789", "test-api-key-12345")
+    let client = Client::new_with_api_key("http://localhost:2027", "test-api-key-12345")
         .expect("Failed to create client");
 
     assert_eq!(client.api_key(), Some("test-api-key-12345"));
@@ -166,7 +166,7 @@ async fn test_client_large_response() {
 
 #[tokio::test]
 async fn test_client_concurrent_writes() {
-    let client = Client::new_with_timeout("http://localhost:18789", Duration::from_secs(5))
+    let client = Client::new_with_timeout("http://localhost:2027", Duration::from_secs(5))
         .expect("Failed to create client");
     let mut handles = vec![];
 
@@ -190,7 +190,7 @@ async fn test_client_concurrent_writes() {
 
 #[tokio::test]
 async fn test_client_rate_limiting() {
-    let client = Client::builder("http://localhost:18789")
+    let client = Client::builder("http://localhost:2027")
         .timeout(Duration::from_secs(1))
         .max_retries(0)
         .build()

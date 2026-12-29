@@ -68,7 +68,7 @@ sdk-rust/
 
 - **运行时**：通过 HTTP 和 JSON-RPC 2.0 连接到运行中的 Airymax / AgentRT 实例（`gateway_d`）。
 - **协议**：使用平台 `protocols/` 中定义的 AgentsIPC 协议。
-- **配置**：依次从构造参数、环境变量（`AGENTRT_ENDPOINT`、`AGENTRT_TIMEOUT`、`AGENTRT_API_KEY`）、默认值 `http://127.0.0.1:18789` 解析。
+- **配置**：依次从构造参数、环境变量（`AGENTRT_ENDPOINT`、`AGENTRT_TIMEOUT`、`AGENTRT_API_KEY`）、默认值 `http://127.0.0.1:2027` 解析。
 
 ### 下游
 
@@ -94,7 +94,7 @@ use agentrt_rs::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = AgentRTClient::new("http://localhost:18789");
+    let client = AgentRTClient::new("http://localhost:2027");
 
     // 认知平面 —— 提交并等待任务
     let task = client.cognition().submit_task(r#"{"input": "analyze data"}"#).await?;
@@ -114,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 use agentrt_rs::{AgentRTClient, ClientConfig};
 
 let config = ClientConfig::builder()
-    .endpoint("http://localhost:18789")
+    .endpoint("http://localhost:2027")
     .timeout(std::time::Duration::from_secs(30))
     .max_retries(3)
     .api_key("your-api-key")
@@ -132,7 +132,7 @@ use std::sync::Arc;
 use agentrt_rs::{AgentRTClient, MemoryLayer};
 use agentrt_rs::modules::memory::MemoryManager;
 
-let client = AgentRTClient::new("http://localhost:18789");
+let client = AgentRTClient::new("http://localhost:2027");
 let memory_mgr = MemoryManager::new(Arc::new(client));
 let memory_id = memory_mgr.write("content", MemoryLayer::L1).await?;
 let hits = memory_mgr.search("query", 5).await?;

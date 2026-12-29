@@ -54,7 +54,7 @@ impl Client {
     /// 创建新的 AgentRT 客户端（使用默认配置）
     ///
     /// # 参数
-    /// - `endpoint`: AgentRT 服务端点地址，如 "http://localhost:18789"
+    /// - `endpoint`: AgentRT 服务端点地址，如 "http://localhost:2027"
     ///
     /// # 返回
     /// 返回 Result<Client, AgentOSError>
@@ -63,7 +63,7 @@ impl Client {
     /// ```rust
     /// use agentrt_rs::Client;
     ///
-    /// let client = Client::new("http://localhost:18789");
+    /// let client = Client::new("http://localhost:2027");
     /// ```
     pub fn new(endpoint: &str) -> Result<Self, AgentOSError> {
         Self::builder(endpoint).build()
@@ -410,7 +410,7 @@ impl ClientBuilder {
     pub fn new(endpoint: &str) -> Self {
         let endpoint = if endpoint.is_empty() {
             std::env::var("AGENTRT_ENDPOINT")
-                .unwrap_or_else(|_| "http://127.0.0.1:18789".to_string())
+                .unwrap_or_else(|_| "http://127.0.0.1:2027".to_string())
         } else {
             let trimmed = endpoint.trim_end_matches('/');
             // 不再使用 panic，而是在 build() 时返回错误

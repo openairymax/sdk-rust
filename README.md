@@ -68,7 +68,7 @@ sdk-rust/
 
 - **Runtime**: Connects to a running Airymax / AgentRT instance (`gateway_d`) over HTTP and JSON-RPC 2.0.
 - **Protocol**: Speaks the AgentsIPC protocol defined in the platform `protocols/` tree.
-- **Configuration**: Resolved from constructor arguments, then environment variables (`AGENTRT_ENDPOINT`, `AGENTRT_TIMEOUT`, `AGENTRT_API_KEY`), then a `http://127.0.0.1:18789` default.
+- **Configuration**: Resolved from constructor arguments, then environment variables (`AGENTRT_ENDPOINT`, `AGENTRT_TIMEOUT`, `AGENTRT_API_KEY`), then a `http://127.0.0.1:2027` default.
 
 ### Downstream
 
@@ -94,7 +94,7 @@ use agentrt_rs::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = AgentRTClient::new("http://localhost:18789");
+    let client = AgentRTClient::new("http://localhost:2027");
 
     // Cognition plane — submit and await a task
     let task = client.cognition().submit_task(r#"{"input": "analyze data"}"#).await?;
@@ -114,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 use agentrt_rs::{AgentRTClient, ClientConfig};
 
 let config = ClientConfig::builder()
-    .endpoint("http://localhost:18789")
+    .endpoint("http://localhost:2027")
     .timeout(std::time::Duration::from_secs(30))
     .max_retries(3)
     .api_key("your-api-key")
@@ -132,7 +132,7 @@ use std::sync::Arc;
 use agentrt_rs::{AgentRTClient, MemoryLayer};
 use agentrt_rs::modules::memory::MemoryManager;
 
-let client = AgentRTClient::new("http://localhost:18789");
+let client = AgentRTClient::new("http://localhost:2027");
 let memory_mgr = MemoryManager::new(Arc::new(client));
 let memory_id = memory_mgr.write("content", MemoryLayer::L1).await?;
 let hits = memory_mgr.search("query", 5).await?;
