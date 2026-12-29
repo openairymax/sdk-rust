@@ -15,17 +15,17 @@ use agentrt_rs::*;
 
 #[test]
 fn test_client_creation() {
-    let client = Client::new("http://localhost:18789");
+    let client = Client::new("http://localhost:2027");
     assert!(client.is_ok());
 
     let client = client.unwrap();
-    assert_eq!(client.endpoint(), "http://localhost:18789");
+    assert_eq!(client.endpoint(), "http://localhost:2027");
     assert_eq!(client.api_key(), None);
 }
 
 #[test]
 fn test_client_with_api_key() {
-    let client = Client::new_with_api_key("http://localhost:18789", "test-key");
+    let client = Client::new_with_api_key("http://localhost:2027", "test-key");
     assert!(client.is_ok());
 
     let client = client.unwrap();
@@ -34,7 +34,7 @@ fn test_client_with_api_key() {
 
 #[test]
 fn test_client_builder() {
-    let client = Client::builder("http://localhost:18789")
+    let client = Client::builder("http://localhost:2027")
         .api_key("test-key")
         .max_retries(5)
         .build();
@@ -218,7 +218,7 @@ fn test_generate_session_id() {
 
 #[test]
 fn test_validate_endpoint() {
-    assert!(validate_endpoint("http://localhost:18789"));
+    assert!(validate_endpoint("http://localhost:2027"));
     assert!(validate_endpoint("https://api.example.com"));
     assert!(!validate_endpoint("invalid-endpoint"));
     assert!(!validate_endpoint("ftp://example.com"));
@@ -272,13 +272,13 @@ fn test_version_info() {
 
 #[test]
 fn test_new_client_function() {
-    let client = new_client("http://localhost:18789");
+    let client = new_client("http://localhost:2027");
     assert!(client.is_ok());
 }
 
 #[test]
 fn test_new_client_with_api_key_function() {
-    let client = new_client_with_api_key("http://localhost:18789", "test-key");
+    let client = new_client_with_api_key("http://localhost:2027", "test-key");
     assert!(client.is_ok());
     let client = client.unwrap();
     assert_eq!(client.api_key(), Some("test-key"));

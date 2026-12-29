@@ -28,7 +28,7 @@ Rust SDK 提供两层 API：
 use std::sync::Arc;
 use agentrt_rs::{Client, TaskManager};
 
-let client = Arc::new(Client::new("http://localhost:18789")?);
+let client = Arc::new(Client::new("http://localhost:2027")?);
 let tasks = TaskManager::new(client); // TaskManager::new(Arc<dyn APIClient>)
 ```
 
@@ -69,7 +69,7 @@ sdk-rust/
 
 - **Runtime**: Connects to a running Airymax / AgentRT instance (`gateway_d`) over HTTP and JSON-RPC 2.0.
 - **Protocol**: Speaks the AgentsIPC protocol defined in the platform `protocols/` tree.
-- **Configuration**: Resolved from constructor arguments, then environment variables (`AGENTRT_ENDPOINT`, `AGENTRT_TIMEOUT`, `AGENTRT_API_KEY`), then a `http://127.0.0.1:18789` default.
+- **Configuration**: Resolved from constructor arguments, then environment variables (`AGENTRT_ENDPOINT`, `AGENTRT_TIMEOUT`, `AGENTRT_API_KEY`), then a `http://127.0.0.1:2027` default.
 
 ### Downstream
 
@@ -97,7 +97,7 @@ use agentrt_rs::{Client, TaskManager};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let client = Arc::new(Client::new("http://localhost:18789")?);
+    let client = Arc::new(Client::new("http://localhost:2027")?);
     let tasks = TaskManager::new(client);
 
     // 提交并等待任务
@@ -117,10 +117,10 @@ use std::time::Duration;
 use agentrt_rs::Client;
 
 // 带 API Key
-let client = Client::new_with_api_key("http://localhost:18789", "your-api-key")?;
+let client = Client::new_with_api_key("http://localhost:2027", "your-api-key")?;
 
 // 或自定义超时
-let client = Client::new_with_timeout("http://localhost:18789", Duration::from_secs(30))?;
+let client = Client::new_with_timeout("http://localhost:2027", Duration::from_secs(30))?;
 ```
 
 ### Module managers (lower-level API)
@@ -131,7 +131,7 @@ For fine-grained control the SDK also exposes the underlying managers (`TaskMana
 use std::sync::Arc;
 use agentrt_rs::{Client, MemoryLayer, MemoryManager};
 
-let client = Arc::new(Client::new("http://localhost:18789")?);
+let client = Arc::new(Client::new("http://localhost:2027")?);
 let memory_mgr = MemoryManager::new(client);
 let memory = memory_mgr.write("content", MemoryLayer::L1).await?;
 let hits = memory_mgr.search("query", 5).await?;

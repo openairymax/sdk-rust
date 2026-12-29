@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 fn create_test_client() -> Arc<dyn agentrt_rs::client::APIClient> {
-    let client = ClientBuilder::new("http://localhost:18789")
+    let client = ClientBuilder::new("http://localhost:2027")
         .timeout(std::time::Duration::from_secs(5))
         .build()
         .expect("Failed to create client");
@@ -146,7 +146,7 @@ mod benchmarks {
         let start = Instant::now();
         let iterations = 1000;
         for _ in 0..iterations {
-            let _client = ClientBuilder::new("http://localhost:18789")
+            let _client = ClientBuilder::new("http://localhost:2027")
             .timeout(std::time::Duration::from_secs(5))
             .build();
         }

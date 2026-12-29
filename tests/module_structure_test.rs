@@ -16,7 +16,7 @@ use agentrt_rs::*;
 #[test]
 fn test_client_module_export() {
     // 测试 client 模块导出
-    let _client: client::Client = client::Client::new("http://localhost:18789").unwrap();
+    let _client: client::Client = client::Client::new("http://localhost:2027").unwrap();
     let _api_client_trait: &dyn client::APIClient = &_client;
 }
 
@@ -35,14 +35,14 @@ fn test_utils_module_export() {
     let id = utils::generate_id();
     assert!(!id.is_empty());
 
-    let is_valid = utils::validate_endpoint("http://localhost:18789");
+    let is_valid = utils::validate_endpoint("http://localhost:2027");
     assert!(is_valid);
 }
 
 #[test]
 fn test_modules_export() {
     // 测试 modules 模块导出
-    let client = Client::new("http://localhost:18789").unwrap();
+    let client = Client::new("http://localhost:2027").unwrap();
     let client_ptr = std::sync::Arc::new(client);
 
     // 注意：Manager 需要实现 APIClient trait 的对象
@@ -66,7 +66,7 @@ fn test_public_api_export() {
     let _skill_status: SkillStatus = SkillStatus::Active;
 
     // 测试从根模块导出的客户端
-    let _client: Client = Client::new("http://localhost:18789").unwrap();
+    let _client: Client = Client::new("http://localhost:2027").unwrap();
 
     // 测试从根模块导出的错误类型
     let _err: AgentOSError = AgentOSError::with_code(CODE_INVALID_PARAMETER, "test");
@@ -81,10 +81,10 @@ fn test_public_api_export() {
 
 #[test]
 fn test_backward_compatibility() {
-    let client = Client::new("http://localhost:18789");
+    let client = Client::new("http://localhost:2027");
     assert!(client.is_ok(), "Client::new should succeed with valid endpoint");
 
-    // 空端点现在使用默认值 http://127.0.0.1:18789
+    // 空端点现在使用默认值 http://127.0.0.1:2027
     let default_client = Client::new("");
     assert!(default_client.is_ok(), "Client::new with empty endpoint should use default");
 

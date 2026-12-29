@@ -172,7 +172,7 @@ pub use error::{
 /// ```rust
 /// use agentrt_rs::new_client;
 ///
-/// let client = new_client("http://localhost:18789");
+/// let client = new_client("http://localhost:2027");
 /// ```
 pub fn new_client(endpoint: &str) -> Result<Client, AgentOSError> {
     Client::new(endpoint)
@@ -247,13 +247,13 @@ mod tests {
 
     #[test]
     fn test_new_client() {
-        let client = new_client("http://localhost:18789");
+        let client = new_client("http://localhost:2027");
         assert!(client.is_ok());
     }
 
     #[test]
     fn test_new_client_with_api_key() {
-        let client = new_client_with_api_key("http://localhost:18789", "test-api-key");
+        let client = new_client_with_api_key("http://localhost:2027", "test-api-key");
         assert!(client.is_ok());
         let client = client.unwrap();
         assert_eq!(client.api_key(), Some("test-api-key"));
