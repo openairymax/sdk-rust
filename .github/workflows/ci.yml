@@ -28,6 +28,16 @@ jobs:
             echo "[NO] LICENSE missing" && exit 1
           fi
 
+      - name: Fetch run_stream schema header
+        run: |
+          # 契约头的唯一权威在 commons/include/airy_run_stream.h；
+          # 此处锁定 agentrt v0.1.21 gitlink 指向的 commons 提交，
+          # 独立检出叶仓时也能让 build.rs 按同一 SSoT 生成常量。
+          curl -fsSL --retry 3 \
+            "https://raw.githubusercontent.com/openairymax/commons/27a40a7f81d507641fd7ee8b73e72c2777610255/include/airy_run_stream.h" \
+            -o "$RUNNER_TEMP/airy_run_stream.h"
+          echo "AGENTRT_RS_RUN_STREAM_H=$RUNNER_TEMP/airy_run_stream.h" >> "$GITHUB_ENV"
+
       - name: Run tests (cargo test)
         run: |
           # 真实运行 Rust SDK 全部测试（单元 + 集成），任何失败都会使 job 失败。
