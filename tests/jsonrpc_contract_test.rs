@@ -214,7 +214,13 @@ async fn skill_manager_uses_tool_contract() {
             "input_schema": {"required": ["path"]},
         })),
         "tool.list_tools" => Ok(json!([
-            {"id": "sk1", "name": "FileRead", "description": "read file", "available": true},
+            {
+                "id": "sk1",
+                "name": "FileRead",
+                "description": "read file",
+                "available": true,
+                "input_schema": {"required": ["path"]}
+            },
             {"id": "sk2", "name": "Shell", "description": "run command", "available": false}
         ])),
         "tool.execute_tool" => {
