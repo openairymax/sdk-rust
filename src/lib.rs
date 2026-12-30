@@ -14,6 +14,7 @@
 
 pub mod client;
 pub mod error;
+mod svc_call;
 pub mod types;
 pub mod utils;
 pub mod modules;
@@ -153,7 +154,7 @@ pub use error::{
     CODE_PERMISSION_DENIED, CODE_CORRUPTED_DATA,
 
     // 工具函数
-    http_status_to_code,
+    http_status_to_code, rpc_error_code,
 };
 
 // ============================================================

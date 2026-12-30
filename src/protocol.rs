@@ -3,19 +3,19 @@
 //! @file protocol.rs
 //! @brief AgentRT Rust SDK — Protocol Client Module
 //!
-//! 提供多协议客户端支持，允许通过统一接口与不同协议后端交互：
-//! - JSON-RPC 2.0 (默认)
-//! - MCP (Model Context Protocol) v1.0
-//! - A2A (Agent-to-Agent) v0.3
-//! - OpenAI API 兼容
+//! 0.1.21 网关只提供 JSON-RPC 2.0（POST /）、GET /health、GET /metrics 与
+//! SSE 流入口 POST /api/v1/agent/run/stream；OpenAI/MCP/A2A 适配路由不存在。
+//! 本文件按真实契约收敛协议探测、请求、流式传输与能力查询。
 
 use crate::client::Client;
-use crate::error::AgentOSError;
-use reqwest::{header, Client as ReqwestClient};
+use crate::error::{rpc_error_code, AgentOSError, CODE_NOT_SUPPORTED};
+use futures::StreamExt;
+use reqwest::{header, Client as ReqwestClient, RequestBuilder};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Supported protocol types for AgentRT communication
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -91,11 +91,11 @@ pub struct ConnectionTestResult {
     pub error: Option<String>,
 }
 
-/// Unified multi-protocol client for AgentRT
+/// Unified protocol client for AgentRT
 pub struct ProtocolClient {
     config: ProtocolConfig,
     http_client: ReqwestClient,
-    stats: Arc<std::sync::Mutex<ProtocolStats>>,
+    stats: Arc<Mutex<ProtocolStats>>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -111,11 +111,10 @@ impl ProtocolClient {
             .timeout(config.timeout)
             .build()
             .map_err(|e| AgentOSError::network(&e.to_string()))?;
-
         Ok(Self {
             config,
             http_client,
-            stats: Arc::new(std::sync::Mutex::new(ProtocolStats::default())),
+            stats: Arc::new(Mutex::new(ProtocolStats::default())),
         })
     }
 
@@ -123,115 +122,100 @@ impl ProtocolClient {
     pub fn from_client(client: &Client) -> Result<Self, AgentOSError> {
         let config = ProtocolConfig {
             endpoint: client.endpoint().to_string(),
-            api_key: None,
+            api_key: client.api_key().map(String::from),
             ..Default::default()
         };
         Self::new(config)
     }
 
-    /// Auto-detect the appropriate protocol by querying the gateway
+    /// Auto-detect the appropriate protocol by querying GET /health
     pub async fn detect_protocol(&self) -> Result<DetectionResult, AgentOSError> {
-        let url = format!("{}/api/v1/protocols", self.config.endpoint);
-        let resp = self.http_client.get(&url)
+        let url = format!("{}/health", self.config.endpoint.trim_end_matches('/'));
+        let resp = self
+            .apply_headers(self.http_client.get(&url))
             .send()
             .await
             .map_err(|e| AgentOSError::network(&format!("detect request failed: {}", e)))?;
-
-        let content_type = resp.headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-
-        let body = resp.text().await.unwrap_or_default();
-        let mut confidence = 50.0_f64;
-        let mut detected = ProtocolType::JsonRpc;
-
-        if content_type.contains("application/json") {
-            confidence += 20.0;
-            if body.contains("\"tools/call\"") || body.contains("\"method\":\"tools/list\"") {
-                detected = ProtocolType::Mcp;
-                confidence += 30.0;
-            } else if body.contains("\"task/delegate\"") || body.contains("\"agent/discover\"") {
-                detected = ProtocolType::A2a;
-                confidence += 30.0;
-            } else if body.contains("\"model\"") && body.contains("\"choices\"") {
-                detected = ProtocolType::OpenAi;
-                confidence += 25.0;
-            } else if body.contains("\"jsonrpc\"") {
-                detected = ProtocolType::JsonRpc;
-                confidence += 40.0;
-            }
-        }
-
+        let ok = resp.status().is_success();
         Ok(DetectionResult {
-            detected_type: detected,
-            type_name: format!("{}", detected),
-            confidence: confidence.min(100.0),
-            is_streaming: content_type.contains("event-stream"),
+            detected_type: ProtocolType::JsonRpc,
+            type_name: ProtocolType::JsonRpc.to_string(),
+            confidence: if ok { 100.0 } else { 0.0 },
+            is_streaming: ok,
             has_binary_payload: false,
         })
     }
 
-    /// Send a unified request through the configured protocol
+    /// Send a JSON-RPC 2.0 request through POST /
     pub async fn send_request(
         &self,
         method: &str,
-        params: &serde_json::Value,
-    ) -> Result<serde_json::Value, AgentOSError> {
-        let payload = self.build_request_payload(method, params);
-        let url_path = self.get_url_path();
-        let url = format!("{}{}", self.config.endpoint, url_path);
+        params: Option<HashMap<String, Value>>,
+    ) -> Result<Value, AgentOSError> {
+        if !matches!(self.config.protocol_type, ProtocolType::JsonRpc | ProtocolType::AutoDetect) {
+            return Err(AgentOSError::with_code(
+                CODE_NOT_SUPPORTED,
+                &format!("网关未提供 {} 协议适配路由，仅支持 JSON-RPC 2.0", self.config.protocol_type),
+            ));
+        }
+        {
+            let mut stats = self.stats.lock().map_err(|_| AgentOSError::internal("统计锁已损坏"))?;
+            stats.requests_sent += 1;
+        }
 
-        let mut req_builder = self.http_client.post(&url).json(&payload);
-        self.apply_headers(&mut req_builder)?;
-
-        let mut last_error = None;
+        let payload = json!({
+            "jsonrpc": "2.0",
+            "id": format!("req_{}", chrono::Utc::now().timestamp_millis()),
+            "method": method,
+            "params": Value::Object(params.unwrap_or_default().into_iter().collect()),
+        });
+        let url = format!("{}/", self.config.endpoint.trim_end_matches('/'));
         let mut delay = self.config.retry_delay;
+        let mut last_error = None;
 
         for attempt in 0..=self.config.retry_count {
             if attempt > 0 {
                 tokio::time::sleep(delay).await;
                 delay *= 2;
             }
-
-            match req_builder.try_clone().ok_or_else(|| AgentOSError::Network("failed to clone request for retry".into()))?.send().await {
+            let builder = self
+                .apply_headers(self.http_client.post(&url))
+                .header(header::CONTENT_TYPE, "application/json")
+                .json(&payload);
+            match builder.send().await {
                 Ok(resp) => {
-                    if !resp.status().is_success() {
-                        let status = resp.status();
-                        let body = resp.text().await.unwrap_or_default();
-                        return Err(AgentOSError::Http(format!("HTTP {}: {}", status.as_u16(), body)));
+                    let status = resp.status();
+                    let text = resp.text().await.unwrap_or_default();
+                    if !status.is_success() {
+                        return Err(AgentOSError::with_code(
+                            crate::error::http_status_to_code(status.as_u16()),
+                            &text,
+                        ));
                     }
-                    let body: serde_json::Value =
-                        resp.json().await.map_err(|e| AgentOSError::json(&e.to_string()))?;
-                    {
-                        let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
-                        stats.requests_sent += 1;
-                        if self.config.protocol_type != ProtocolType::JsonRpc {
-                            stats.transformations += 1;
+                    let value: Value = serde_json::from_str(&text)
+                        .map_err(|e| AgentOSError::parse_error(&format!("解析 JSON-RPC 响应失败: {}", e)))?;
+                    if let Some(err) = value.get("error").and_then(Value::as_object) {
+                        if !err.is_empty() {
+                            let code = err.get("code").and_then(Value::as_i64).unwrap_or(0);
+                            let msg = err.get("message").and_then(Value::as_str).unwrap_or("JSON-RPC error");
+                            return Err(AgentOSError::with_code(rpc_error_code(code), msg));
                         }
                     }
-                    return Ok(body);
+                    return Ok(value);
                 }
                 Err(e) => {
-                    if e.is_timeout() || e.is_connect() {
-                        last_error = Some(AgentOSError::timeout(&e.to_string()));
-                    } else {
-                        last_error = Some(AgentOSError::network(&e.to_string()));
-                        break;
-                    }
+                    last_error = Some(AgentOSError::network(&format!("request failed: {}", e)));
                 }
             }
         }
-
-        Err(last_error.unwrap_or(AgentOSError::Other("request failed".into())))
+        Err(last_error.unwrap_or_else(|| AgentOSError::network("request failed")))
     }
 
-    /// Send a streaming request and deliver chunks via callback
+    /// Send a streaming request over the gateway SSE endpoint
     pub async fn stream_request<F>(
         &self,
         method: &str,
-        params: &serde_json::Value,
+        params: Option<HashMap<String, Value>>,
         mut on_chunk: F,
     ) -> Result<(), AgentOSError>
     where
@@ -239,197 +223,170 @@ impl ProtocolClient {
     {
         if !self.config.enable_streaming {
             let result = self.send_request(method, params).await?;
-            on_chunk(serde_json::to_vec(&result).unwrap_or_default());
+            let data = serde_json::to_vec(&result).unwrap_or_default();
+            on_chunk(data);
             return Ok(());
         }
-
-        let payload = self.build_request_payload(method, params);
-        let url = format!("{}/rpc", self.config.endpoint);
-
-        let mut req_builder = self.http_client.post(&url)
-            .json(&payload);
-        self.apply_headers(&mut req_builder)?;
-
-        let resp = req_builder.send().await
-            .map_err(|e| AgentOSError::network(&format!("stream request: {}", e)))?;
-
-        use futures::StreamExt;
-        let mut byte_stream = resp.bytes_stream();
-
-        while let Some(chunk_result) = byte_stream.next().await {
-            match chunk_result {
-                Ok(chunk) => on_chunk(chunk.to_vec()),
-                Err(e) => return Err(AgentOSError::network(&e.to_string())),
-            }
+        if !matches!(self.config.protocol_type, ProtocolType::JsonRpc | ProtocolType::AutoDetect) {
+            return Err(AgentOSError::with_code(CODE_NOT_SUPPORTED, "网关仅提供 JSON-RPC SSE 流"));
+        }
+        let stream_method = map_stream_method(method).ok_or_else(|| {
+            AgentOSError::with_code(
+                CODE_NOT_SUPPORTED,
+                &format!("网关不支持流式方法 {}（仅 agent.run / task.submit）", method),
+            )
+        })?;
+        let body = json!({
+            "method": stream_method,
+            "params": Value::Object(params.unwrap_or_default().into_iter().collect()),
+        });
+        let url = format!("{}/api/v1/agent/run/stream", self.config.endpoint.trim_end_matches('/'));
+        let resp = self
+            .apply_headers(self.http_client.post(&url))
+            .header(header::ACCEPT, "text/event-stream")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| AgentOSError::network(&format!("stream request failed: {}", e)))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(AgentOSError::with_code(
+                crate::error::http_status_to_code(status.as_u16()),
+                &text,
+            ));
         }
 
+        let mut pending: Vec<u8> = Vec::new();
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|e| AgentOSError::network(&format!("stream chunk error: {}", e)))?;
+            pending.extend_from_slice(&bytes);
+            while let Some(pos) = find_frame_end(&pending) {
+                let frame = String::from_utf8_lossy(&pending[..pos]).to_string();
+                pending.drain(..pos + 2);
+                if let Some(data) = sse_frame_data(&frame) {
+                    on_chunk(data.into_bytes());
+                }
+            }
+        }
+        if !pending.is_empty() {
+            let frame = String::from_utf8_lossy(&pending).to_string();
+            if let Some(data) = sse_frame_data(&frame) {
+                on_chunk(data.into_bytes());
+            }
+        }
         Ok(())
     }
 
-    /// List available protocols from the gateway
+    /// Query available protocols from the gateway（仅 JSON-RPC 2.0）
     pub async fn list_protocols(&self) -> Result<Vec<String>, AgentOSError> {
-        let url = format!("{}/api/v1/protocols", self.config.endpoint);
-        let resp = self.http_client.get(&url)
-            .send().await
-            .map_err(|e| AgentOSError::network(&e.to_string()))?;
-
-        let data: serde_json::Value = resp.json().await
-            .map_err(|e| AgentOSError::json(&e.to_string()))?;
-
-        let protocols = data["protocols"].as_array()
-            .map(|arr| arr.iter().filter_map(|v| v.as_str()).map(String::from).collect())
-            .unwrap_or_default();
-
-        Ok(protocols)
+        Ok(vec![ProtocolType::JsonRpc.to_string()])
     }
 
-    /// Test connectivity to a specific protocol endpoint
+    /// Test connectivity to a protocol endpoint
     pub async fn test_connection(
         &self,
         protocol_name: &str,
     ) -> Result<ConnectionTestResult, AgentOSError> {
-        let url = format!(
-            "{}/api/v1/protocols/{}/test",
-            self.config.endpoint, protocol_name
-        );
-        let start = std::time::Instant::now();
-
-        let result = self.http_client.get(&url)
-            .send()
-            .await;
-
-        let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
-
-        match result {
-            Ok(resp) => Ok(ConnectionTestResult {
+        if protocol_name != "jsonrpc" && protocol_name != "gateway" {
+            return Ok(ConnectionTestResult {
                 protocol: protocol_name.to_string(),
-                status: if resp.status().is_success() { "ok".into() } else { "error".into() },
-                status_code: Some(resp.status().as_u16()),
-                latency_ms: Some((latency_ms * 100.0).round() / 100.0),
-                error: None,
-            }),
+                status: "unsupported".to_string(),
+                status_code: None,
+                latency_ms: None,
+                error: Some("网关仅提供 JSON-RPC 2.0".to_string()),
+            });
+        }
+        let url = format!("{}/health", self.config.endpoint.trim_end_matches('/'));
+        let start = Instant::now();
+        match self.apply_headers(self.http_client.get(&url)).send().await {
+            Ok(resp) => {
+                let latency = start.elapsed().as_secs_f64() * 1000.0;
+                let code = resp.status().as_u16();
+                let ok = resp.status().is_success();
+                Ok(ConnectionTestResult {
+                    protocol: protocol_name.to_string(),
+                    status: if ok { "ok" } else { "error" }.to_string(),
+                    status_code: Some(code),
+                    latency_ms: Some(latency),
+                    error: if ok { None } else { Some(format!("HTTP {}", code)) },
+                })
+            }
             Err(e) => Ok(ConnectionTestResult {
                 protocol: protocol_name.to_string(),
-                status: "error".into(),
+                status: "error".to_string(),
                 status_code: None,
-                latency_ms: Some((latency_ms * 100.0).round() / 100.0),
+                latency_ms: Some(start.elapsed().as_secs_f64() * 1000.0),
                 error: Some(e.to_string()),
             }),
         }
     }
 
     /// Get capabilities of a specific protocol adapter
-    pub async fn get_capabilities(
-        &self,
-        protocol_name: &str,
-    ) -> Result<serde_json::Value, AgentOSError> {
-        let url = format!(
-            "{}/api/v1/protocols/{}/capabilities",
-            self.config.endpoint, protocol_name
-        );
-        let resp = self.http_client.get(&url)
-            .send().await
-            .map_err(|e| AgentOSError::network(&e.to_string()))?;
-
-        resp.json().await
-            .map_err(|e| AgentOSError::json(&e.to_string()))
+    pub async fn get_capabilities(&self, protocol_name: &str) -> Result<Value, AgentOSError> {
+        if protocol_name != "jsonrpc" && protocol_name != "gateway" {
+            return Err(AgentOSError::with_code(
+                CODE_NOT_SUPPORTED,
+                &format!("网关未提供 {} 协议适配", protocol_name),
+            ));
+        }
+        Ok(json!({
+            "name": "jsonrpc",
+            "version": "2.0",
+            "supportedMethods": [
+                "sched.schedule_task", "sched.get_task", "sched.cancel",
+                "sched.get_stats", "mem.write", "mem.get", "mem.search",
+                "mem.recent", "mem.delete", "mem.count", "mem.evolve",
+                "mem.get_stats", "tool.list_tools", "tool.get_tool",
+                "tool.execute_tool", "tool.register", "agent.run",
+                "agent.cancel", "agent.turns"
+            ],
+            "features": ["json-rpc-over-http", "sse-stream"],
+            "streamingSupported": true,
+            "authenticationRequired": false
+        }))
     }
 
-    /// Get internal statistics about this client instance
-    pub fn get_stats(&self) -> ProtocolStats {
-        self.stats.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    /// Get protocol statistics
+    pub fn stats(&self) -> ProtocolStats {
+        self.stats.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
-    // ======================================================================
-    // Internal helpers
-    // ======================================================================
-
-    fn apply_headers<'a>(&self, builder: &'a mut reqwest::RequestBuilder) -> Result<(), AgentOSError> {
-        let mut builder_tmp = builder.try_clone().ok_or_else(|| AgentOSError::Network("failed to clone request builder".into()))?;
-        builder_tmp = builder_tmp.header(header::CONTENT_TYPE, "application/json");
-        builder_tmp = builder_tmp.header(header::ACCEPT, "application/json");
-
-        if let Some(ref key) = self.config.api_key {
-            builder_tmp = builder_tmp.header(
-                header::AUTHORIZATION,
-                format!("Bearer {}", key),
-            );
+    fn apply_headers(&self, mut builder: RequestBuilder) -> RequestBuilder {
+        for (key, value) in &self.config.extra_headers {
+            builder = builder.header(key, value);
         }
-
-        for (k, v) in &self.config.extra_headers {
-            if let (Ok(name), Ok(value)) = (
-                header::HeaderName::from_bytes(k.as_bytes()),
-                header::HeaderValue::from_bytes(v.as_bytes()),
-            ) {
-                builder_tmp = builder_tmp.header(name, value);
-            }
+        if let Some(ref api_key) = self.config.api_key {
+            builder = builder.bearer_auth(api_key);
         }
-
-        *builder = builder_tmp;
-        Ok(())
+        builder
     }
+}
 
-    fn get_url_path(&self) -> &'static str {
-        match self.config.protocol_type {
-            ProtocolType::OpenAi => "/v1/chat/completions",
-            ProtocolType::Mcp | ProtocolType::A2a => "/api/v1/invoke",
-            _ => "/rpc",
-        }
+fn map_stream_method(method: &str) -> Option<&'static str> {
+    match method {
+        "agent.run" | "agent.run_stream" => Some("agent.run_stream"),
+        "task.submit" | "task.submit_stream" => Some("task.submit_stream"),
+        _ => None,
     }
+}
 
-    fn build_request_payload(
-        &self,
-        method: &str,
-        params: &serde_json::Value,
-    ) -> serde_json::Value {
-        match self.config.protocol_type {
-            ProtocolType::OpenAi => {
-                let model = params.get("model")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("gpt-4o");
-                let messages = params.get("messages").cloned().unwrap_or(serde_json::Value::Array(vec![]));
-                let temperature = params.get("temperature").and_then(|v| v.as_f64()).unwrap_or(0.7);
-                let max_tokens = params.get("max_tokens").and_then(|v| v.as_i64()).unwrap_or(2048);
+fn find_frame_end(buf: &[u8]) -> Option<usize> {
+    buf.windows(2).position(|w| w == b"\n\n")
+}
 
-                serde_json::json!({
-                    "model": model,
-                    "messages": messages,
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                    "stream": self.config.enable_streaming,
-                })
-            }
-            ProtocolType::Mcp => {
-                let mcp_method = method.rsplit('.').next().unwrap_or(method);
-                serde_json::json!({
-                    "protocol": "mcp",
-                    "version": "1.0",
-                    "method": mcp_method,
-                    "params": params,
-                })
-            }
-            ProtocolType::A2a => {
-                let mapping: &[(&str, &str)] = &[
-                    ("agent.list", "agent/discover"),
-                    ("task.create", "task/delegate"),
-                ];
-                let a2a_method = mapping.iter()
-                    .find(|(k, _)| *k == method)
-                    .map(|(_, v)| *v)
-                    .unwrap_or(method);
-                serde_json::json!({
-                    "protocol": "a2a",
-                    "version": "0.3",
-                    "method": a2a_method,
-                    "params": params,
-                })
-            }
-            _ => serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": format!("req_{}", chrono::Utc::now().timestamp_millis()),
-                "method": method,
-                "params": params,
-            }),
-        }
+fn sse_frame_data(frame: &str) -> Option<String> {
+    let lines: Vec<&str> = frame
+        .split('\n')
+        .filter_map(|line| {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            line.strip_prefix("data:").map(|rest| rest.trim_start_matches(' '))
+        })
+        .collect();
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
     }
 }

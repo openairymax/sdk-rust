@@ -360,6 +360,17 @@ pub fn http_status_to_code(status: u16) -> ErrorCode {
     }
 }
 
+/// 将 JSON-RPC 2.0 错误码映射为 SDK 错误码
+pub fn rpc_error_code(code: i64) -> ErrorCode {
+    match code {
+        -32700 => CODE_PARSE_ERROR,
+        -32600 | -32602 => CODE_INVALID_PARAMETER,
+        -32601 => CODE_NOT_SUPPORTED,
+        -32005 => CODE_NOT_FOUND,
+        _ => CODE_SERVER_ERROR,
+    }
+}
+
 /// 将 HTTP 状态码转换为 AgentOSError
 ///
 /// # 参数

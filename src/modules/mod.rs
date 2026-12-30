@@ -8,6 +8,7 @@
 // 提供任务、记忆、会话、技能等业务模块的管理功能。
 // 对应 Go SDK: modules/modules.go
 
+pub(crate) mod rpc_helpers;
 pub mod task;
 pub mod memory;
 pub mod session;

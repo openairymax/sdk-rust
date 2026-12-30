@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2025-2026 SPHARX Ltd.
 // SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0
 
-// AgentRT Rust SDK Session
-// Version: 0.1.1
-// Last updated: 2026-03-21
+// AgentRT Rust SDK Session（兼容包装）
+// Version: 0.1.21
+//
+// agent_d 没有会话 CRUD RPC：上下文由 SDK 侧保存，close 尽力调用 agent.cancel。
 
 use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-use crate::{AgentOSError, Client, client::APIClient};
+use crate::error::CODE_MISSING_PARAMETER;
+use crate::{AgentOSError, Client};
 
 type Result<T> = std::result::Result<T, AgentOSError>;
 
@@ -16,47 +20,47 @@ type Result<T> = std::result::Result<T, AgentOSError>;
 pub struct Session {
     client: Client,
     id: String,
+    context: Arc<Mutex<HashMap<String, Value>>>,
 }
 
 impl Session {
     /// Create a new Session object
     pub fn new(client: Client, id: String) -> Self {
-        Session { client, id }
+        Session {
+            client,
+            id,
+            context: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 
     /// Set a context value for the session
     pub async fn set_context(&self, key: &str, value: Value) -> Result<bool> {
-        let path = format!("/api/v1/sessions/{}/context", self.id);
-        let data = json!({"key": key, "value": value});
-        let response = self.client.post(&path, Some(&data), None).await?;
-
-        let success = response.data.get("success")
-            .and_then(|v| v.as_bool())
-            .ok_or_else(|| AgentOSError::InvalidResponse("Missing success".to_string()))?;
-
-        Ok(success)
+        if key.trim().is_empty() {
+            return Err(AgentOSError::with_code(CODE_MISSING_PARAMETER, "上下文键不能为空"));
+        }
+        let mut context = self
+            .context
+            .lock()
+            .map_err(|_| AgentOSError::internal("会话上下文锁已损坏"))?;
+        context.insert(key.to_string(), value);
+        Ok(true)
     }
 
     /// Get a context value from the session
     pub async fn get_context(&self, key: &str) -> Result<Value> {
-        let path = format!("/api/v1/sessions/{}/context/{}", self.id, key);
-        let response = self.client.get(&path, None).await?;
-
-        let value = response.data.get("value")
-            .ok_or_else(|| AgentOSError::InvalidResponse("Missing value".to_string()))?;
-
-        Ok(value.clone())
+        let context = self
+            .context
+            .lock()
+            .map_err(|_| AgentOSError::internal("会话上下文锁已损坏"))?;
+        Ok(context.get(key).cloned().unwrap_or(Value::Null))
     }
 
-    /// Close the session
+    /// Close the session（尽力取消在途运行）
     pub async fn close(&self) -> Result<bool> {
-        let path = format!("/api/v1/sessions/{}", self.id);
-        let response = self.client.delete(&path, None).await?;
-
-        let success = response.data.get("success")
-            .and_then(|v| v.as_bool())
-            .ok_or_else(|| AgentOSError::InvalidResponse("Missing success".to_string()))?;
-
-        Ok(success)
+        let _ = self
+            .client
+            .rpc("agent.cancel", json!({ "session_id": self.id }))
+            .await;
+        Ok(true)
     }
 }

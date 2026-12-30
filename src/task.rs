@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2025-2026 SPHARX Ltd.
 // SPDX-License-Identifier: AGPL-3.0-or-later OR Apache-2.0
 
-// AgentRT Rust SDK Task
-// Version: 0.1.1
-// Last updated: 2026-03-23
+// AgentRT Rust SDK Task（兼容包装）
+// Version: 0.1.21
+//
+// 与服务端 sched_d 的真实 JSON-RPC 契约对齐（sched.get_task / sched.cancel）。
 
 use std::time::{Duration, Instant};
 
-use crate::{AgentOSError, Client, client::APIClient};
+use serde_json::{json, Value};
+
+use crate::error::CODE_TASK_TIMEOUT;
+use crate::{AgentOSError, Client};
 
 /// 任务状态枚举
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +31,7 @@ impl TaskStatus {
             "running" => Some(TaskStatus::Running),
             "completed" => Some(TaskStatus::Completed),
             "failed" => Some(TaskStatus::Failed),
-            "cancelled" => Some(TaskStatus::Cancelled),
+            "canceled" | "cancelled" => Some(TaskStatus::Cancelled),
             _ => None,
         }
     }
@@ -84,21 +88,20 @@ impl Task {
         &self.id
     }
 
+    async fn fetch(&self) -> Result<Value> {
+        self.client
+            .rpc("sched.get_task", json!({ "task_id": self.id }))
+            .await
+    }
+
     /// 查询任务状态
     pub async fn query(&self) -> Result<TaskStatus> {
-        let path = format!("/api/v1/tasks/{}", self.id);
-        let response = self.client.get(&path, None).await?;
-
-        let status = response.data
+        let value = self.fetch().await?;
+        let status = value
             .get("status")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| {
-                AgentOSError::InvalidResponse("Missing status".to_string())
-            })?;
-
-        TaskStatus::from_str(status).ok_or_else(|| {
-            AgentOSError::InvalidResponse(format!("Unknown status: {}", status))
-        })
+            .and_then(Value::as_str)
+            .ok_or_else(|| AgentOSError::invalid_response("任务详情缺少 status"))?;
+        Ok(TaskStatus::from_str(status).unwrap_or(TaskStatus::Failed))
     }
 
     /// 等待任务完成
@@ -106,58 +109,44 @@ impl Task {
         let start = Instant::now();
 
         loop {
-            let status = self.query().await?;
+            let value = self.fetch().await?;
+            let status_str = value
+                .get("status")
+                .and_then(Value::as_str)
+                .ok_or_else(|| AgentOSError::invalid_response("任务详情缺少 status"))?;
+            let status = TaskStatus::from_str(status_str).unwrap_or(TaskStatus::Failed);
 
-            match status {
-                TaskStatus::Completed
-                | TaskStatus::Failed
-                | TaskStatus::Cancelled => {
-                    let path = format!("/api/v1/tasks/{}", self.id);
-                    let response = self.client.get(&path, None).await?;
+            if status.is_terminal() {
+                let output = value
+                    .get("output")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string());
+                let error = value
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_string());
+                return Ok(TaskResult {
+                    id: self.id.clone(),
+                    status: status.as_str().to_string(),
+                    output,
+                    error,
+                });
+            }
 
-                    let output = response.data
-                        .get("output")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
-                    let error = response.data
-                        .get("error")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
-
-                    return Ok(TaskResult {
-                        id: self.id.clone(),
-                        status: status.as_str().to_string(),
-                        output,
-                        error,
-                    });
-                }
-                _ => {
-                    if let Some(timeout) = timeout {
-                        if start.elapsed() > timeout {
-                            return Err(AgentOSError::Timeout(
-                                "Task timed out".to_string(),
-                            ));
-                        }
-                    }
-
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+            if let Some(timeout) = timeout {
+                if start.elapsed() > timeout {
+                    return Err(AgentOSError::with_code(CODE_TASK_TIMEOUT, "Task timed out"));
                 }
             }
+            tokio::time::sleep(Duration::from_millis(500)).await;
         }
     }
 
-    /// 取消任务
+    /// 取消任务（sched.cancel）
     pub async fn cancel(&self) -> Result<bool> {
-        let path = format!("/api/v1/tasks/{}/cancel", self.id);
-        let response = self.client.post(&path, None, None).await?;
-
-        let success = response.data
-            .get("success")
-            .and_then(|v| v.as_bool())
-            .ok_or_else(|| {
-                AgentOSError::InvalidResponse("Missing success".to_string())
-            })?;
-
-        Ok(success)
+        self.client
+            .rpc("sched.cancel", json!({ "task_id": self.id }))
+            .await?;
+        Ok(true)
     }
 }

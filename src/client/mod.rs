@@ -8,6 +8,9 @@
 // 提供 HTTP 通信层、APIClient 接口定义和依赖倒转抽象。
 // 对应 Go SDK: client/client.go
 
+mod builder;
 mod client;
+mod rpc;
 
-pub use client::{APIClient, Client, ClientBuilder};
+pub use builder::ClientBuilder;
+pub use client::{APIClient, Client};
