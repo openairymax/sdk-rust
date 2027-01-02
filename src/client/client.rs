@@ -10,11 +10,9 @@
 
 use reqwest::{Client as ReqwestClient, RequestBuilder, StatusCode};
 use serde_json::Value;
-use std::collections::HashMap;
 use std::time::Duration;
 
 use super::builder::ClientBuilder;
-use super::rpc::flatten_numbers;
 use crate::error::{AgentOSError, http_status_to_code, CODE_UNAVAILABLE};
 use crate::types::{APIResponse, HealthStatus, Metrics, RequestOptions, RequestOption};
 
@@ -94,48 +92,13 @@ impl Client {
     /// 健康检查 AgentRT 服务状态（GET /health 原始 JSON）
     pub async fn health(&self) -> Result<HealthStatus, AgentOSError> {
         let raw = self.get_raw("/health").await?;
-        let data = raw.as_object()
-            .ok_or_else(|| AgentOSError::invalid_response("健康检查响应格式异常"))?;
-
-        Ok(HealthStatus {
-            status: data.get("status")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown")
-                .to_string(),
-            version: data.get("version")
-                .and_then(|v| v.as_str())
-                .unwrap_or("unknown")
-                .to_string(),
-            uptime: data.get("uptime")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0),
-            checks: data.get("checks")
-                .and_then(|v| v.as_object())
-                .map(|obj| obj.iter()
-                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
-                    .collect())
-                .unwrap_or_default(),
-        })
+        super::observe::parse_health(&raw)
     }
 
-    /// 获取 AgentRT 系统运行指标（GET /metrics，递归展平数值叶子）
+    /// 获取 AgentRT 系统运行指标（GET /metrics）
     pub async fn metrics(&self) -> Result<Metrics, AgentOSError> {
         let raw = self.get_raw("/metrics").await?;
-        let mut flat: HashMap<String, f64> = HashMap::new();
-        flatten_numbers(&raw, &mut flat);
-
-        Ok(Metrics {
-            tasks_total: flat.get("tasks_total").copied().unwrap_or(0.0) as i64,
-            tasks_completed: flat.get("tasks_completed").copied().unwrap_or(0.0) as i64,
-            tasks_failed: flat.get("tasks_failed").copied().unwrap_or(0.0) as i64,
-            memories_total: flat.get("memories_total").copied().unwrap_or(0.0) as i64,
-            sessions_active: flat.get("sessions_active").copied().unwrap_or(0.0) as i64,
-            skills_loaded: flat.get("skills_loaded").copied().unwrap_or(0.0) as i64,
-            cpu_usage: flat.get("cpu_usage").copied().unwrap_or(0.0),
-            memory_usage: flat.get("memory_usage").copied().unwrap_or(0.0),
-            request_count: flat.get("request_count").copied().unwrap_or(0.0) as i64,
-            average_latency_ms: flat.get("average_latency_ms").copied().unwrap_or(0.0),
-        })
+        super::observe::parse_metrics(&raw)
     }
 
     /// 执行底层 HTTP 请求，包含序列化、重试和响应解析逻辑

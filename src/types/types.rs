@@ -420,44 +420,6 @@ pub struct APIResponse {
     pub message: Option<String>,
 }
 
-/// HealthStatus 健康检查返回状态
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HealthStatus {
-    /// 状态
-    pub status: String,
-    /// 版本
-    pub version: String,
-    /// 运行时长（秒）
-    pub uptime: i64,
-    /// 检查项
-    pub checks: HashMap<String, String>,
-}
-
-/// Metrics 系统运行指标快照
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Metrics {
-    /// 任务总数
-    pub tasks_total: i64,
-    /// 已完成任务数
-    pub tasks_completed: i64,
-    /// 失败任务数
-    pub tasks_failed: i64,
-    /// 记忆总数
-    pub memories_total: i64,
-    /// 活跃会话数
-    pub sessions_active: i64,
-    /// 已加载技能数
-    pub skills_loaded: i64,
-    /// CPU 使用率
-    pub cpu_usage: f64,
-    /// 内存使用率
-    pub memory_usage: f64,
-    /// 请求总数
-    pub request_count: i64,
-    /// 平均延迟（毫秒）
-    pub average_latency_ms: f64,
-}
-
 // ============================================================
 // 列表查询选项
 // ============================================================

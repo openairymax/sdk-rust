@@ -10,7 +10,6 @@
 use super::Client;
 use crate::error::{http_status_to_code, rpc_error_code, AgentOSError, CODE_MISSING_PARAMETER};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 
 impl Client {
     /// 通过网关 POST / 发送 JSON-RPC 2.0 请求并返回解码后的 result
@@ -125,18 +124,5 @@ impl Client {
             .map_err(|e| AgentOSError::parse_error(&format!("读取响应失败: {}", e)))?;
         serde_json::from_str(&text)
             .map_err(|e| AgentOSError::parse_error(&format!("解析响应失败: {}", e)))
-    }
-}
-
-/// 递归展平指标对象中的数值叶子
-pub(super) fn flatten_numbers(value: &Value, out: &mut HashMap<String, f64>) {
-    if let Some(obj) = value.as_object() {
-        for (key, v) in obj {
-            if let Some(n) = v.as_f64() {
-                out.insert(key.clone(), n);
-            } else if v.is_object() {
-                flatten_numbers(v, out);
-            }
-        }
     }
 }

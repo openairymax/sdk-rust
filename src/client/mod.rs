@@ -10,6 +10,7 @@
 
 mod builder;
 mod client;
+mod observe;
 mod rpc;
 
 pub use builder::ClientBuilder;
