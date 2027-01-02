@@ -209,4 +209,40 @@ mod tests {
         let raw = json!({"tasks_total": 5, "tasks_completed": 3, "cpu_usage": 0.5});
         assert!(matches!(parse_metrics(&raw), Err(AgentOSError::InvalidResponse(_))));
     }
+
+    #[test]
+    fn parses_recorded_fixtures() {
+        let health: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/gateway_health.json"))
+                .expect("health fixture json");
+        let health = parse_health(&health).expect("recorded health fixture must parse");
+        assert!(health.healthy);
+        assert_eq!(health.epoch, 1760000000);
+
+        let metrics: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/gateway_metrics.json"))
+                .expect("metrics fixture json");
+        let metrics = parse_metrics(&metrics).expect("recorded metrics fixture must parse");
+        assert_eq!(metrics.uptime_seconds, 120);
+        assert_eq!(metrics.runtime.total_tasks, 5);
+        assert_eq!(metrics.gateway.peak_concurrent, 2);
+    }
+
+    #[test]
+    fn mutated_fixtures_fail_contract() {
+        let mut health: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/gateway_health.json"))
+                .expect("health fixture json");
+        let moved = health.as_object_mut().unwrap().remove("healthy").unwrap();
+        health.as_object_mut().unwrap().insert("healthy_old".to_string(), moved);
+        assert!(matches!(parse_health(&health), Err(AgentOSError::InvalidResponse(_))));
+
+        let mut metrics: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/gateway_metrics.json"))
+                .expect("metrics fixture json");
+        let runtime = metrics.as_object_mut().unwrap().get_mut("runtime").unwrap();
+        let moved = runtime.as_object_mut().unwrap().remove("total_tasks").unwrap();
+        runtime.as_object_mut().unwrap().insert("total_tasks_old".to_string(), moved);
+        assert!(matches!(parse_metrics(&metrics), Err(AgentOSError::InvalidResponse(_))));
+    }
 }
